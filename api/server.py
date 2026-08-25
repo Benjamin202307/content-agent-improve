@@ -24,7 +24,7 @@ from agent.publish.wechat_html import md_to_wechat_html, AVAILABLE_THEMES, AVAIL
 from agent.publish.cover_prompt import generate_cover_prompt
 from agent import db, memory
 from agent.tools.image_gen import STYLE_PRESETS, PLATFORM_STYLES
-from api.aihot import AIHotError, fetch_hot_topics
+from api.hot_radar import HotRadarError, get_hot_topics
 from agent.nodes.paraphraser import PARAPHRASE_ENGINE_VERSION
 from agent.tools.screenshot import SCREENSHOT_ENGINE_VERSION
 
@@ -145,16 +145,16 @@ async def generate(req: GenerateRequest):
     )
 
 
-# ─── AIHot 热点榜 ───────────────────────────────────────
+# ─── 热点雷达（多源热榜）────────────────────────────────
 
 @app.get("/api/hot-topics")
-async def hot_topics():
-    """通过后端代理获取 AIHot 匿名热点榜，不向前端暴露第三方调用细节。"""
+async def hot_topics(force: bool = False):
+    """通过后端代理获取多源热榜，不向前端暴露第三方调用细节。"""
     from starlette.concurrency import run_in_threadpool
 
     try:
-        return await run_in_threadpool(fetch_hot_topics)
-    except AIHotError as exc:
+        return await run_in_threadpool(get_hot_topics, force)
+    except HotRadarError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 

@@ -6,20 +6,32 @@ import { ReloadOutlined } from "@ant-design/icons";
 import { API_BASE } from "../lib/constants";
 import { theme } from "../theme";
 
-interface HotTopic {
-  id: string;
+interface HotItem {
   rank: number;
   title: string;
-  source: string;
-  original_url: string;
-  aihot_url: string;
-  source_count: number;
-  latest_at: string | null;
+  hot: number | null;
+  hot_label: string;
+  url: string | null;
+  extra: string;
 }
 
-interface HotTopicsResponse {
-  items: HotTopic[];
-  canonical: string;
+interface HotSource {
+  key: string;
+  name: string;
+  items: HotItem[];
+}
+
+interface HotGroup {
+  key: string;
+  name: string;
+  sources: HotSource[];
+}
+
+interface HotRadarResponse {
+  date: string;
+  source: string;
+  groups: HotGroup[];
+  failed: string[];
 }
 
 interface Props {
@@ -28,25 +40,33 @@ interface Props {
 }
 
 export function HotTopicsPanel({ onUseTitle, disabled = false }: Props) {
-  const [topics, setTopics] = useState<HotTopic[]>([]);
-  const [canonical, setCanonical] = useState("https://aihot.virxact.com/hot");
+  const [groups, setGroups] = useState<HotGroup[]>([]);
+  const [date, setDate] = useState("");
+  const [failed, setFailed] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
-  const loadTopics = useCallback(async (signal?: AbortSignal) => {
+  const loadTopics = useCallback(async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(`${API_BASE}/api/hot-topics`, { signal });
-      const data = await response.json().catch(() => null) as HotTopicsResponse | { detail?: string } | null;
+      const response = await fetch(`${API_BASE}/api/hot-topics${force ? "?force=true" : ""}`, {
+        signal,
+      });
+      const data = (await response.json().catch(() => null)) as
+        | HotRadarResponse
+        | { detail?: string }
+        | null;
       if (!response.ok) {
         throw new Error(data && "detail" in data ? data.detail : "热点榜加载失败");
       }
-      if (!data || !("items" in data) || !Array.isArray(data.items)) {
+      if (!data || !("groups" in data) || !Array.isArray(data.groups)) {
         throw new Error("热点榜返回数据异常");
       }
-      setTopics(data.items);
-      if (data.canonical) setCanonical(data.canonical);
+      setGroups(data.groups);
+      setDate(data.date);
+      setFailed(data.failed ?? []);
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
         setError((err as Error).message || "热点榜加载失败");
@@ -58,16 +78,19 @@ export function HotTopicsPanel({ onUseTitle, disabled = false }: Props) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => loadTopics(controller.signal), 0);
+    const timer = window.setTimeout(() => loadTopics(false, controller.signal), 0);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
   }, [loadTopics]);
 
+  const toggleGroup = (key: string) =>
+    setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+
   return (
     <section
-      aria-label="AIHot 热点榜"
+      aria-label="热点雷达"
       style={{
         marginBottom: 24,
         border: `1px solid ${theme.sand}`,
@@ -86,27 +109,23 @@ export function HotTopicsPanel({ onUseTitle, disabled = false }: Props) {
         }}
       >
         <div>
-          <div style={{ fontSize: 13, fontWeight: 650, color: theme.ink }}>AIHot 热点榜</div>
-          <a
-            href={canonical}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ fontSize: 11, color: theme.bark }}
-          >
-            数据来源 AIHot · 查看完整榜单 ↗
-          </a>
+          <div style={{ fontSize: 13, fontWeight: 650, color: theme.ink }}>热点雷达 · 多源热榜</div>
+          <div style={{ fontSize: 11, color: theme.bark }}>
+            多源聚合 · 免登录
+            {date ? ` · ${date}` : ""}
+          </div>
         </div>
         <Button
           type="text"
           size="small"
           icon={<ReloadOutlined />}
-          onClick={() => loadTopics()}
+          onClick={() => loadTopics(true)}
           loading={loading}
           aria-label="刷新热点榜"
         />
       </div>
 
-      {loading && topics.length === 0 ? (
+      {loading && groups.length === 0 ? (
         <div style={{ padding: 22, textAlign: "center", color: theme.bark }}>
           <Spin size="small" />
           <span style={{ marginLeft: 8, fontSize: 12 }}>正在加载热点…</span>
@@ -116,63 +135,120 @@ export function HotTopicsPanel({ onUseTitle, disabled = false }: Props) {
           <div>{error}</div>
           <button
             type="button"
-            onClick={() => loadTopics()}
+            onClick={() => loadTopics(false)}
             style={{ marginTop: 8, border: 0, padding: 0, background: "none", color: theme.amber, cursor: "pointer" }}
           >
             重新加载
           </button>
         </div>
       ) : (
-        <ol style={{ listStyle: "none", margin: 0, padding: "2px 12px 8px" }}>
-          {topics.map((topic) => (
-            <li
-              key={topic.id}
-              style={{ padding: "10px 0", borderBottom: `1px solid ${theme.sand}` }}
-            >
-              <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-                <span style={{ minWidth: 20, fontSize: 11, fontWeight: 700, color: theme.amber }}>
-                  {String(topic.rank).padStart(2, "0")}
-                </span>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <a
-                    href={topic.original_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={`打开原文：${topic.title}`}
-                    style={{ display: "block", fontSize: 13, lineHeight: 1.45, color: theme.espresso, fontWeight: 550 }}
-                  >
-                    {topic.title}
-                  </a>
-                  <div style={{ marginTop: 5, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <span
-                      title={topic.source}
-                      style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 10, color: theme.stone }}
-                    >
-                      {topic.source_count > 1 ? `${topic.source_count} 个信源` : topic.source}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => onUseTitle(topic.title)}
-                      style={{
-                        flexShrink: 0,
-                        border: 0,
-                        padding: 0,
-                        background: "none",
-                        color: disabled ? theme.stone : theme.amber,
-                        cursor: disabled ? "not-allowed" : "pointer",
-                        fontSize: 11,
-                        fontWeight: 600,
-                      }}
-                    >
-                      用此标题创作
-                    </button>
-                  </div>
-                </div>
+        <div style={{ maxHeight: 420, overflowY: "auto", padding: "2px 12px 10px" }}>
+          {groups.map((group) => {
+            const isCollapsed = collapsed[group.key] ?? false;
+            return (
+              <div key={group.key} style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.key)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    width: "100%",
+                    border: 0,
+                    padding: "6px 2px",
+                    background: "none",
+                    cursor: "pointer",
+                    fontSize: 12,
+                    fontWeight: 650,
+                    color: theme.amber,
+                  }}
+                >
+                  <span style={{ fontSize: 10 }}>{isCollapsed ? "▸" : "▾"}</span>
+                  {group.name}
+                </button>
+
+                {!isCollapsed &&
+                  group.sources.map((source) => (
+                    <div key={source.key} style={{ margin: "4px 0 2px" }}>
+                      <div
+                        style={{
+                          fontSize: 10,
+                          color: theme.stone,
+                          paddingLeft: 12,
+                          display: "flex",
+                          justifyContent: "space-between",
+                        }}
+                      >
+                        <span>{source.name}</span>
+                        {source.items.length === 0 && <span>暂无数据</span>}
+                      </div>
+                      <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                        {source.items.map((item) => (
+                          <li
+                            key={`${source.key}-${item.rank}`}
+                            style={{ padding: "7px 0", borderBottom: `1px solid ${theme.sand}` }}
+                          >
+                            <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                              <span style={{ minWidth: 18, fontSize: 11, fontWeight: 700, color: theme.bark }}>
+                                {String(item.rank).padStart(2, "0")}
+                              </span>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                {item.url ? (
+                                  <a
+                                    href={item.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={`打开原文：${item.title}`}
+                                    style={{ display: "block", fontSize: 13, lineHeight: 1.45, color: theme.espresso, fontWeight: 550 }}
+                                  >
+                                    {item.title}
+                                  </a>
+                                ) : (
+                                  <div style={{ fontSize: 13, lineHeight: 1.45, color: theme.espresso, fontWeight: 550 }}>
+                                    {item.title}
+                                  </div>
+                                )}
+                                <div style={{ marginTop: 5, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                                  <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 10, color: theme.stone }}>
+                                    {item.hot_label}
+                                    {item.extra ? ` · ${item.extra}` : ""}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={disabled}
+                                    onClick={() => onUseTitle(item.title)}
+                                    style={{
+                                      flexShrink: 0,
+                                      border: 0,
+                                      padding: 0,
+                                      background: "none",
+                                      color: disabled ? theme.stone : theme.amber,
+                                      cursor: disabled ? "not-allowed" : "pointer",
+                                      fontSize: 11,
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    用此标题创作
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  ))}
               </div>
-            </li>
-          ))}
-        </ol>
+            );
+          })}
+
+          {failed.length > 0 && (
+            <div style={{ marginTop: 10, fontSize: 10, color: theme.stone }}>
+              ⚠️ {failed.length} 个源暂不可用：{failed.join("、")}
+            </div>
+          )}
+        </div>
       )}
     </section>
   );
