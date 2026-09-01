@@ -25,6 +25,7 @@ from agent.publish.cover_prompt import generate_cover_prompt
 from agent import db, memory
 from agent.tools.image_gen import STYLE_PRESETS, PLATFORM_STYLES
 from api.hot_topics import HotTopicsError, fetch_hot_topics
+from api.article_library import router as article_library_router
 from api.hot_radar import HotRadarError, fetch_hot_radar
 from agent.nodes.paraphraser import PARAPHRASE_ENGINE_VERSION
 from agent.tools.screenshot import SCREENSHOT_ENGINE_VERSION
@@ -126,6 +127,24 @@ async def generate(req: GenerateRequest):
                 article_record = db.create_article(
                     topic_id, req.platform, article_md, score
                 )
+
+        # 团队文章库：后台线程入库+推送，不阻塞 SSE 结束
+        if article_record and article_md and os.getenv("ARTICLE_LIBRARY_ENABLED", "1") != "0":
+            import threading
+            from datetime import datetime, timezone, timedelta
+            from agent.publish.article_store import submit_article_to_library
+
+            def _push_library():
+                report = submit_article_to_library(
+                    title=req.topic[:120], platform=req.platform,
+                    direction=req.direction, author=os.getenv("ARTICLE_AUTHOR", ""),
+                    score=score, content_md=article_md,
+                    created_at=datetime.now(timezone(timedelta(hours=8))).isoformat(),
+                    topic_id=topic_id,
+                )
+                print(f"[Library] 推送结果：{report}")
+
+            threading.Thread(target=_push_library, daemon=True).start()
 
         done_payload = {
             "node": "__done__",
@@ -348,6 +367,24 @@ async def wechat_publish(
                 article_id, status="published",
                 wechat_media_id=result.get("media_id", ""),
             )
+            # 团队文章库状态回写
+            from datetime import datetime
+            from agent.publish.article_store import find_slug_by_article, mark_published, push_to_articles
+            try:
+                slug = None
+                if article_id:
+                    art = db.get_article(article_id)
+                    if art:
+                        topic_rec = db.get_topic(art["topic_id"])
+                        if topic_rec:
+                            slug = find_slug_by_article(
+                                topic_rec["title"][:120], "wechat",
+                                datetime.fromtimestamp(art["created_at"]).strftime("%Y-%m-%d"),
+                            )
+                if slug and mark_published(slug, media_id=result.get("media_id", "")):
+                    push_to_articles(f"feat: publish article {slug}")
+            except Exception as exc:
+                print(f"[Library] 发布状态回写失败（不影响发布）：{exc}")
         return {"success": True, **result}
     except Exception as e:
         return {"success": False, "error": str(e)}
@@ -442,5 +479,8 @@ async def health():
 # ─── 静态文件（放在最后，避免拦截 API 路由）─────────────
 
 os.makedirs("data/images", exist_ok=True)
+os.makedirs("articles", exist_ok=True)
 from fastapi.staticfiles import StaticFiles  # noqa: E402
+app.include_router(article_library_router)
 app.mount("/api/images", StaticFiles(directory="data/images"), name="images")
+app.mount("/api/library-files", StaticFiles(directory="articles"), name="library-files")
