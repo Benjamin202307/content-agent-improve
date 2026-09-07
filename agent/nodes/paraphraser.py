@@ -57,6 +57,7 @@ PARAPHRASE_ENGINE_VERSION = "paraphrase-v25-marker-leak-proof-20260819"
 _SPECIAL = re.compile(
     r"(?:"
     r"\[SCREENSHOT:[^\]\r\n]*\]"
+    r"|\[IMAGE:[^\]\r\n]*\]"
     r"|!\[[^\]\r\n]*\]\([^\)\r\n]+\)"
     r"|`[^`\r\n]*`"
     r"|https?://[^\s<>\]\)]+"

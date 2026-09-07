@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button, Input } from "antd";
+import { SettingOutlined } from "@ant-design/icons";
 import { theme } from "../theme";
 import { WechatIcon, XiaohongshuIcon, ZhihuIcon } from "./PlatformIcons";
 import { HotTopicsPanel } from "./HotTopicsPanel";
@@ -73,10 +74,11 @@ interface Props {
   onStop: () => void;
   onExploreTopics: () => void;
   onBack?: () => void;
+  onSettings?: () => void;
   isRunning: boolean;
 }
 
-export function InputPanel({ topic, onTopicChange, onGenerate, onStop, onExploreTopics, onBack, isRunning }: Props) {
+export function InputPanel({ topic, onTopicChange, onGenerate, onStop, onExploreTopics, onBack, onSettings, isRunning }: Props) {
   const [platform, setPlatform] = useState<Platform>("wechat");
   const [imageStyle, setImageStyle] = useState<string>("");
   const [directionKey, setDirectionKey] = useState("tech");
@@ -126,14 +128,24 @@ export function InputPanel({ topic, onTopicChange, onGenerate, onStop, onExplore
         <div style={{ fontSize: 16, fontWeight: 600, color: theme.ink }}>
           新建主题
         </div>
-        {onBack && (
-          <button
-            onClick={onBack}
-            style={{ background: "none", border: "none", cursor: "pointer", fontSize: 13, color: theme.bark }}
-          >
-            ← 返回
-          </button>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {onSettings && (
+            <Button
+              icon={<SettingOutlined />}
+              onClick={onSettings}
+              size="small"
+              style={{ borderRadius: 8, color: theme.bark, borderColor: theme.sand }}
+            />
+          )}
+          {onBack && (
+            <button
+              onClick={onBack}
+              style={{ background: "none", border: "none", cursor: "pointer", fontSize: 13, color: theme.bark }}
+            >
+              ← 返回
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Scrollable form area */}
