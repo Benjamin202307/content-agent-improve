@@ -8,15 +8,21 @@ from agent.llm import get_llm
 
 def _extract_keywords(state: AgentState) -> list[str]:
     """
-    根据主题和文章规划，拆解出 2~4 个搜索关键词。
+    根据主题和已搜索到的真实素材，拆解出 2~4 个搜索关键词。
     重试时会参考 critic 反馈调整搜索方向。
+
+    注意：这里不把 outline 作为关键词依据。Planner 在素材不足时可能
+    编造产品名/架构名/版本号，若照抄 outline 的术语去搜索会放大幻觉。
+    关键词只能锚定主题本身和真实素材标题。
     """
     retry_count = state.get("retry_count", 0)
     critic_feedback = state.get("critic_feedback", "")
 
     system = (
-        "你是信息检索专家。根据文章主题和规划，拆解出 2 个最佳搜索关键词，用于搜索最新资讯。\n"
+        "你是信息检索专家。根据文章主题和已搜索到的真实素材，拆解出 2 个最佳搜索关键词，用于搜索最新资讯。\n"
         "关键词要具体精准，覆盖不同维度（如：产品本身、竞品对比、行业影响）。\n"
+        "【硬性约束】关键词必须能从「主题本身」或「已搜到的真实素材标题」中找到依据，\n"
+        "禁止凭空引入未在这些来源中出现过的产品名、架构名、版本号、具体数字。\n"
         "直接返回 JSON 数组，不要包含任何其他内容。\n"
         '格式：["关键词1", "关键词2"]'
     )
@@ -25,9 +31,19 @@ def _extract_keywords(state: AgentState) -> list[str]:
         f"文章主题：{state['topic']}",
         f"目标平台：{state['platform']}",
     ]
-    outline = state.get("outline", "")
-    if outline:
-        user_parts.append(f"文章规划：{outline}")
+    # 关键词依据只给「真实素材标题」，不给 outline（避免大纲里的未证实术语污染关键词）。
+    # 每条素材是 "标题：...\n内容：...\n来源：..." 格式，取第一行的标题部分。
+    raw_materials = state.get("raw_materials", [])
+    if raw_materials:
+        titles = []
+        for material in raw_materials[:6]:
+            title = material.split("\n")[0].replace("标题：", "").strip()
+            if title and title != "无标题":
+                titles.append(title)
+        if titles:
+            user_parts.append(
+                "已搜到的真实素材标题（关键词只能基于这些真实信息）：\n" + "\n".join(titles)
+            )
     if retry_count > 0 and critic_feedback:
         user_parts.append(f"上一轮 Critic 反馈（请针对性补充搜索）：{critic_feedback}")
 

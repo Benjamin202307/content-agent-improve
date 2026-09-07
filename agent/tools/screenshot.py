@@ -270,9 +270,12 @@ def take_screenshot(
                 return None
 
             # Do not publish missing-page, anti-bot, login, CAPTCHA or access-denied pages as article images.
+            # Some pages ship multiple <body> elements (SSR/CSR overlap or
+            # injected wrappers). Locate the first one explicitly so Playwright
+            # strict mode does not raise "resolved to 2 elements".
             visible_text = (
                 f"{page.title()}\n"
-                f"{page.locator('body').inner_text(timeout=5000)}"
+                f"{page.locator('body').first.inner_text(timeout=5000)}"
             ).lower()
             page_html = page.content().lower()
             if any(marker in visible_text for marker in BLOCKED_PAGE_MARKERS) or any(

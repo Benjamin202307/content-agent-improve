@@ -345,6 +345,7 @@ export default function Home() {
             onStop={handleStop}
             onExploreTopics={() => setCenterPanel("hot-topics")}
             onBack={hasTopics ? () => setLeftPanel("topics") : undefined}
+            onSettings={() => setSettingsOpen(true)}
             isRunning={isRunning}
           />
         )}
